@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>ABHISHEK_OS v5.2 - Neural Sculptor</title>
+    <style>
+        body { margin: 0; background: #050505; overflow: hidden; font-family: 'Segoe UI', 'Courier New', monospace; }
+        #input_video { position: absolute; width: 100vw; height: 100vh; object-fit: cover; transform: scaleX(-1); z-index: 1; filter: brightness(0.4) contrast(1.2); }
+        #three_canvas { position: absolute; top: 0; left: 0; z-index: 5; pointer-events: none; }
+        #biometric_canvas { position: absolute; width: 100vw; height: 100vh; z-index: 10; transform: scaleX(-1); pointer-events: none; }
+        
+        #ui { 
+            position: absolute; top: 30px; left: 30px; z-index: 100;
+            color: #00f0ff; font-weight: bold; 
+            background: rgba(0, 10, 20, 0.85); padding: 20px;
+            border: 1px solid #00f0ff; border-radius: 4px;
+            box-shadow: 0 0 20px rgba(0, 240, 255, 0.3);
+            letter-spacing: 1px;
+        }
+        .header { font-size: 18px; margin-bottom: 10px; border-bottom: 1px solid #00f0ff; padding-bottom: 5px; color: #fff; }
+        .stat-val { color: #ff00ff; font-family: monospace; }
+        .controls { font-size: 11px; margin-top: 10px; line-height: 1.4; color: #aaa; }
+        .abhishek-tag { position: absolute; bottom: 20px; right: 30px; color: rgba(0, 240, 255, 0.5); font-size: 12px; z-index: 100; }
+    </style>
+</head>
+<body>
+    <div id="ui">
+        <div class="header">ABHISHEK_ARCHITECT_OS</div>
+        <div>STATUS: <span id="mode" class="stat-val">SYNCING_NEURAL_LINK</span></div>
+        <div>VOXEL_CORE_COUNT: <span id="count" class="stat-val">0</span></div>
+        <div class="controls">
+            <span style="color: #00f0ff;">[L+R FIST]</span> HARD_RESET<br>
+            <span style="color: #00f0ff;">[L+R PALM]</span> VIEW_ROTATION<br>
+            <span style="color: #ff00ff;">[R PEACE]</span> DISCO_MODE<br>
+            <span style="color: #00ff00;">[L PEACE]</span> CYCLE_NEON_COLOR
+        </div>
+    </div>
+    
+    <div class="abhishek-tag">ENCRYPTED_SIGNATURE: ABHISHEK_DEV_77</div>
+
+    <video id="input_video" autoplay playsinline></video>
+    <canvas id="three_canvas"></canvas>
+    <canvas id="biometric_canvas"></canvas>
+
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <script>
+        // --- PERSONALIZATION & NEW FEATURES ---
+        // 1. Abhishek's Custom Palette (Neon Cyberpunk)
+        const colorPalette = [0x00f0ff, 0xff00ff, 0x00ffaa, 0x7b61ff, 0xffff00, 0xff3333];
+        let globalColorIndex = 0;
+        let pulseTime = 0;
+
+        const videoElement = document.getElementById('input_video');
+        const bioCanvas = document.getElementById('biometric_canvas');
+        const bioCtx = bioCanvas.getContext('2d');
+        const modeEl = document.getElementById('mode');
+        const countEl = document.getElementById('count');
+
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('three_canvas'), antialias: true, alpha: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+
+        const voxelGroup = new THREE.Group();
+        scene.add(voxelGroup);
+        const currentSketch = new THREE.Group();
+        voxelGroup.add(currentSketch);
+
+        const gridSize = 1.2; 
+        const placedVoxels = new Map();
+        
+        // --- NEW FEATURE: NEON CROSSHAIR ---
+        const crosshair = new THREE.Mesh(
+            new THREE.BoxGeometry(gridSize, gridSize, gridSize),
+            new THREE.MeshBasicMaterial({ color: 0x00f0ff, wireframe: true, transparent: true, opacity: 0.8 })
+        );
+        scene.add(crosshair);
+
+        scene.add(new THREE.AmbientLight(0xffffff, 0.3));
+        const pointLight = new THREE.PointLight(0x00f0ff, 2, 50);
+        scene.add(pointLight);
+        camera.position.z = 22;
+
+        let smoothedLandmarks = { Left: [], Right: [] };
+        let gravityEnabled = false;
+        let rainbowActive = false; 
+        let gravityTimer = 0;
+        let restoreTimer = 0;
+        let resetTimer = 0;
+        let rotateTimer = 0; 
+        let isGrabbing = false, grabTimer = 0;
+        let grabOffset = new THREE.Vector3();
+        let isBuilding = false, buildTimer = 0;
+        let isErasing = false, eraseTimer = 0;
+        let startPinchPos = null, activeAxis = null;
+        let sketchKeys = new Set();
+        let leftPeaceWasActive = false;
+        
+        const GRAB_HOLD = 500, INTENT_HOLD = 500, RESET_HOLD = 1000, ROTATE_HOLD = 1000, pinchThreshold = 0.05;
+
+        // --- CORE FUNCTIONS ---
+        function getDist(p1, p2) { return Math.sqrt(Math.pow(p1.x-p2.x,2)+Math.pow(p1.y-p2.y,2)); }
+
+        function drawHUDCircle(ctx, x, y, progress, color) {
+            ctx.beginPath();
+            ctx.arc(x, y, 40, -Math.PI/2, (-Math.PI/2) + (Math.PI * 2 * progress));
+            ctx.lineWidth = 4; ctx.strokeStyle = color; ctx.stroke();
+            ctx.setLineDash([5, 5]);
+            ctx.beginPath(); ctx.arc(x, y, 35, 0, Math.PI * 2); ctx.lineWidth = 1; ctx.stroke();
+            ctx.setLineDash([]);
+        }
+
+        function drawCyberHand(ctx, landmarks, label) {
+            if (!smoothedLandmarks[label] || smoothedLandmarks[label].length === 0) {
+                smoothedLandmarks[label] = landmarks.map(p => ({...p}));
+            } else {
+                landmarks.forEach((p, i) => {
+                    smoothedLandmarks[label][i].x += (p.x - smoothedLandmarks[label][i].x) * 0.4;
+                    smoothedLandmarks[label][i].y += (p.y - smoothedLandmarks[label][i].y) * 0.4;
+                });
+            }
+            const pts = smoothedLandmarks[label];
+            ctx.shadowBlur = 15; ctx.shadowColor = (label === 'Left') ? "#00f0ff" : "#ff00ff";
+            ctx.beginPath(); ctx.strokeStyle = (label === 'Left') ? "rgba(0, 240, 255, 0.5)" : "rgba(255, 0, 255, 0.5)";
+            const CONNECTIONS = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[9,10],[10,11],[11,12],[13,14],[14,15],[15,16],[0,17],[17,18],[18,19],[19,20],[5,9],[9,13],[13,17]];
+            CONNECTIONS.forEach(([a, b]) => {
+                ctx.moveTo(pts[a].x * bioCanvas.width, pts[a].y * bioCanvas.height);
+                ctx.lineTo(pts[b].x * bioCanvas.width, pts[b].y * bioCanvas.height);
+            });
+            ctx.stroke();
+        }
+
+        function onResults(results) {
+            bioCtx.clearRect(0, 0, bioCanvas.width, bioCanvas.height);
+            crosshair.visible = false;
+            
+            if (!results.multiHandLandmarks) return;
+
+            let lHand = null, rHand = null;
+            results.multiHandedness.forEach((hand, idx) => {
+                const landmarks = results.multiHandLandmarks[idx];
+                drawCyberHand(bioCtx, landmarks, hand.label);
+                if(hand.label === 'Left') lHand = smoothedLandmarks['Left'];
+                if(hand.label === 'Right') rHand = smoothedLandmarks['Right'];
+            });
+
+            // Hand Gesture Recognition Logic
+            if (lHand && rHand) {
+                const lFist = lHand[8].y > lHand[6].y && lHand[12].y > lHand[10].y;
+                const rFist = rHand[8].y > rHand[6].y && rHand[12].y > rHand[10].y;
+                if (lFist && rFist) {
+                    resetTimer += 20;
+                    drawHUDCircle(bioCtx, bioCanvas.width/2, bioCanvas.height/2, resetTimer/RESET_HOLD, "#ff0000");
+                    if(resetTimer > RESET_HOLD) { location.reload(); }
+                    return;
+                } else { resetTimer = 0; }
+            }
+
+            if (lHand) {
+                const isPeace = lHand[8].y < lHand[6].y && lHand[12].y < lHand[10].y && lHand[16].y > lHand[14].y;
+                if(isPeace && !leftPeaceWasActive) {
+                    globalColorIndex = (globalColorIndex + 1) % colorPalette.length;
+                    leftPeaceWasActive = true;
+                } else if(!isPeace) { leftPeaceWasActive = false; }
+            }
+
+            if (rHand) {
+                const thumbTip = rHand[4], indexTip = rHand[8];
+                const pinchingNow = getDist(thumbTip, indexTip) < pinchThreshold;
+                const worldPos = new THREE.Vector3((0.5 - indexTip.x) * 28, (0.5 - indexTip.y) * 20, 0);
+                const localPos = voxelGroup.worldToLocal(worldPos.clone());
+                
+                let gx = Math.round(localPos.x / gridSize) * gridSize;
+                let gy = Math.round(localPos.y / gridSize) * gridSize;
+                let gz = 0;
+
+                if (pinchingNow) {
+                    buildTimer += 16;
+                    drawHUDCircle(bioCtx, indexTip.x * bioCanvas.width, indexTip.y * bioCanvas.height, buildTimer/INTENT_HOLD, "#00ffaa");
+                    if (buildTimer > INTENT_HOLD) {
+                        const key = `${gx.toFixed(1)},${gy.toFixed(1)},${gz.toFixed(1)}`;
+                        if (!placedVoxels.has(key)) {
+                            const cube = createFinalCube(gx, gy, gz);
+                            voxelGroup.add(cube);
+                            placedVoxels.set(key, cube);
+                            countEl.innerText = placedVoxels.size;
+                        }
+                        modeEl.innerText = "ABHISHEK_OS: WRITING_DATA";
+                    }
+                } else { buildTimer = 0; modeEl.innerText = "ABHISHEK_OS: STANDBY"; }
+
+                crosshair.visible = true;
+                crosshair.position.copy(voxelGroup.localToWorld(new THREE.Vector3(gx, gy, gz)));
+                crosshair.material.color.setHex(colorPalette[globalColorIndex]);
+            }
+        }
+
+        function createFinalCube(x, y, z) {
+            const g = new THREE.BoxGeometry(gridSize*0.9, gridSize*0.9, gridSize*0.9);
+            const m = new THREE.MeshPhongMaterial({ 
+                color: 0x050505, 
+                emissive: colorPalette[globalColorIndex], 
+                emissiveIntensity: 1,
+                transparent: true,
+                opacity: 0.9
+            });
+            const mesh = new THREE.Mesh(g, m);
+            mesh.position.set(x, y, z);
+            // Add a glow edge
+            const edges = new THREE.EdgesGeometry(g);
+            const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: colorPalette[globalColorIndex] }));
+            mesh.add(line);
+            return mesh;
+        }
+
+        const hands = new Hands({locateFile: (f) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`});
+        hands.setOptions({ maxNumHands: 2, modelComplexity: 1, minDetectionConfidence: 0.7, minTrackingConfidence: 0.7 });
+        hands.onResults(onResults);
+        new Camera(videoElement, { onFrame: async () => { 
+            bioCanvas.width = videoElement.videoWidth; 
+            bioCanvas.height = videoElement.videoHeight; 
+            await hands.send({image: videoElement}); 
+        }, width: 1280, height: 720 }).start();
+
+        function animate() { 
+            requestAnimationFrame(animate); 
+            pulseTime += 0.05;
+            const pulse = Math.sin(pulseTime) * 0.5 + 1.5;
+
+            placedVoxels.forEach(v => {
+                v.material.emissiveIntensity = pulse;
+                v.rotation.y += 0.01;
+            });
+
+            pointLight.intensity = pulse * 2;
+            renderer.render(scene, camera); 
+        }
+        animate();
+    </script>
+</body>
+</html>
